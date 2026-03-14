@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header>
+    <h1>SN Data Extractor</h1>
+    <div id="status">
+      <span id="statusDot"></span>
+      <span id="statusText">Connecting...</span>
+    </div>
+  </header>
+
+  <section id="queryForm">
+    <div id="detectBar" class="hidden">
+      <button id="detectBtn" type="button">Detect from Page</button>
+      <select id="detectSelect" class="hidden"></select>
+    </div>
+
+    <div class="field">
+      <label for="tableName">Table</label>
+      <input type="text" id="tableName" placeholder="e.g. incident" list="tableList" autocomplete="off" />
+      <datalist id="tableList"></datalist>
+    </div>
+
+    <div class="field">
+      <label for="encodedQuery">Encoded Query</label>
+      <input type="text" id="encodedQuery" placeholder="e.g. active=true^priority=1" />
+    </div>
+
+    <div class="field">
+      <label for="fields">Fields <span class="hint">(comma-separated, blank = all)</span></label>
+      <input type="text" id="fields" placeholder="e.g. number,short_description,priority" />
+    </div>
+
+    <div class="row">
+      <div class="field half">
+        <label for="displayValue">Display Value</label>
+        <select id="displayValue">
+          <option value="false">Raw values</option>
+          <option value="true">Display values</option>
+          <option value="all" selected>Both (raw + display)</option>
+        </select>
+      </div>
+      <div class="field quarter">
+        <label for="limit">Limit</label>
+        <input type="number" id="limit" value="100" min="1" max="10000" />
+      </div>
+      <div class="field quarter">
+        <label for="offset">Offset</label>
+        <input type="number" id="offset" value="0" min="0" />
+      </div>
+    </div>
+
+    <div class="actions">
+      <button id="runBtn" disabled>Run Query</button>
+    </div>
+  </section>
+
+  <section id="resultsSection" class="hidden">
+    <div id="resultsMeta">
+      <span id="recordCount"></span>
+      <div id="pagination">
+        <button id="prevBtn" disabled>&laquo; Prev</button>
+        <button id="nextBtn" disabled>Next &raquo;</button>
+      </div>
+    </div>
+
+    <div id="tableWrap">
+      <table id="resultsTable">
+        <thead><tr id="tableHead"></tr></thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+
+    <div class="actions">
+      <button id="csvBtn">Export CSV</button>
+      <button id="jsonBtn">Export JSON</button>
+    </div>
+  </section>
+
+  <div id="errorBox" class="hidden"></div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
