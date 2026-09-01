@@ -17,6 +17,79 @@ header {
   margin-bottom: 12px;
 }
 
+#modeBar {
+  display: flex;
+  gap: 0;
+  margin-bottom: 12px;
+  border-bottom: 1px solid #d7dce1;
+}
+
+#modeBar button {
+  border: 0;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: #667085;
+  font-weight: 600;
+}
+
+#modeBar button.active {
+  color: #1a73e8;
+  border-bottom-color: #1a73e8;
+}
+
+#ticketCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px;
+  border: 1px solid #cfe0f3;
+  border-radius: 6px;
+  background: #f2f7fd;
+}
+
+#ticketIdentity {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+#ticketSource {
+  margin-top: 3px;
+  color: #667085;
+  font-size: 11px;
+}
+
+#extractTicketBtn {
+  flex-shrink: 0;
+  color: #fff;
+  border-color: #1a73e8;
+  background: #1a73e8;
+  font-weight: 600;
+}
+
+#ticketResults {
+  margin-top: 10px;
+}
+
+#ticketSummary {
+  margin-bottom: 7px;
+  color: #475467;
+  font-size: 12px;
+}
+
+#ticketPreview {
+  max-height: 430px;
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  background: #fff;
+  font: 11px/1.45 "SF Mono", "Cascadia Code", "Fira Code", monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 h1 {
   font-size: 15px;
   font-weight: 600;

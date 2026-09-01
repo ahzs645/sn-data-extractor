@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "SN Data Extractor",
   "short_name": "SN Extract",
-  "version": "1.0.0",
-  "description": "Query ServiceNow tables via REST API and export results as CSV or JSON for analysis.",
+  "version": "1.1.0",
+  "description": "Extract active ServiceNow tickets or query tables, then export the results for analysis.",
   "permissions": ["activeTab", "webNavigation"],
   "host_permissions": ["https://*.service-now.com/*"],
   "background": {

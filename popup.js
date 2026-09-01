@@ -4,6 +4,9 @@ let token = "";
 let instance = "";
 let currentData = []; // raw result array from last query
 let totalCount = 0;
+let activeRecord = null;
+let activeRecordFrameId = null;
+let ticketBundle = null;
 
 // DOM refs
 const statusDot = document.getElementById("statusDot");
@@ -22,6 +25,18 @@ const tableList = document.getElementById("tableList");
 const detectBar = document.getElementById("detectBar");
 const detectBtn = document.getElementById("detectBtn");
 const detectSelect = document.getElementById("detectSelect");
+const ticketModeBtn = document.getElementById("ticketModeBtn");
+const queryModeBtn = document.getElementById("queryModeBtn");
+const ticketMode = document.getElementById("ticketMode");
+const queryMode = document.getElementById("queryMode");
+const ticketIdentity = document.getElementById("ticketIdentity");
+const ticketSource = document.getElementById("ticketSource");
+const extractTicketBtn = document.getElementById("extractTicketBtn");
+const ticketResults = document.getElementById("ticketResults");
+const ticketSummary = document.getElementById("ticketSummary");
+const ticketPreview = document.getElementById("ticketPreview");
+const ticketJsonBtn = document.getElementById("ticketJsonBtn");
+const copyTicketBtn = document.getElementById("copyTicketBtn");
 let detectedLists = []; // lists found on the page
 let currentUser = null; // { userId, userName, displayName }
 let myGroupIds = []; // resolved group sys_ids
@@ -47,10 +62,131 @@ chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
       loadTableList();
       resolveCurrentUser();
       detectPageLists();
+      detectActiveRecord();
     } else {
       statusDot.className = "error";
       statusText.textContent = "No auth token (try refreshing the SN page)";
     }
+  });
+});
+
+// ── Mode selection ────────────────────────────────────────────
+function setMode(mode) {
+  const ticketActive = mode === "ticket";
+  ticketMode.classList.toggle("hidden", !ticketActive);
+  queryMode.classList.toggle("hidden", ticketActive);
+  ticketModeBtn.classList.toggle("active", ticketActive);
+  queryModeBtn.classList.toggle("active", !ticketActive);
+}
+
+ticketModeBtn.addEventListener("click", function () { setMode("ticket"); });
+queryModeBtn.addEventListener("click", function () { setMode("query"); });
+
+// ── Active ticket detection and extraction ───────────────────
+function detectActiveRecord() {
+  chrome.webNavigation.getAllFrames({ tabId: tabId }, function (frames) {
+    if (chrome.runtime.lastError || !frames || !frames.length) {
+      ticketIdentity.textContent = "No ServiceNow form found on this page.";
+      return;
+    }
+
+    let pending = frames.length;
+    const candidates = [];
+
+    frames.forEach(function (frame) {
+      chrome.tabs.sendMessage(
+        tabId,
+        { method: "detectActiveRecord" },
+        { frameId: frame.frameId },
+        function (resp) {
+          if (!chrome.runtime.lastError && resp && resp.record) {
+            candidates.push({ frameId: frame.frameId, record: resp.record });
+          }
+          pending--;
+          if (pending === 0) showActiveRecord(candidates);
+        }
+      );
+    });
+  });
+}
+
+function showActiveRecord(candidates) {
+  if (!candidates.length) {
+    ticketIdentity.textContent = "No active ServiceNow record detected.";
+    ticketSource.textContent = "Open a record form, then reopen the extension.";
+    return;
+  }
+
+  const sourceRank = { g_form: 3, workspace_url: 2, classic_url: 1 };
+  candidates.sort(function (a, b) {
+    return (sourceRank[b.record.source] || 0) - (sourceRank[a.record.source] || 0);
+  });
+
+  activeRecord = candidates[0].record;
+  activeRecordFrameId = candidates[0].frameId;
+  const identity = [activeRecord.number, activeRecord.table].filter(Boolean).join(" · ");
+  ticketIdentity.textContent = identity || activeRecord.table;
+  ticketSource.textContent = activeRecord.sys_id + " · detected via " + activeRecord.source;
+  extractTicketBtn.disabled = false;
+  setMode("ticket");
+}
+
+extractTicketBtn.addEventListener("click", function () {
+  if (!activeRecord || activeRecordFrameId === null) return;
+  hideError();
+  extractTicketBtn.disabled = true;
+  extractTicketBtn.textContent = "Extracting...";
+
+  chrome.tabs.sendMessage(
+    tabId,
+    { method: "extractActiveTicket", record: activeRecord, token: token },
+    { frameId: activeRecordFrameId },
+    function (resp) {
+      extractTicketBtn.disabled = false;
+      extractTicketBtn.textContent = "Extract Ticket";
+
+      if (chrome.runtime.lastError) {
+        return showError("Ticket extraction failed: " + chrome.runtime.lastError.message);
+      }
+      if (!resp || !resp.success) {
+        return showError("Ticket extraction failed: " + (resp ? resp.error : "no response"));
+      }
+
+      ticketBundle = resp.bundle;
+      renderTicketBundle();
+    }
+  );
+});
+
+function renderTicketBundle() {
+  if (!ticketBundle) return;
+  const counts = [
+    ticketBundle.notes.length + " notes",
+    ticketBundle.variables.length + " variables",
+    ticketBundle.attachments.length + " attachments",
+    ticketBundle.references.length + " references",
+  ];
+  if (ticketBundle.errors.length) counts.push(ticketBundle.errors.length + " section warnings");
+  ticketSummary.textContent = counts.join(" · ");
+  ticketPreview.textContent = JSON.stringify(ticketBundle, null, 2);
+  ticketResults.classList.remove("hidden");
+}
+
+ticketJsonBtn.addEventListener("click", function () {
+  if (!ticketBundle) return;
+  const recordName = ticketBundle.active_record.number ||
+    ticketBundle.active_record.table + "-" + ticketBundle.active_record.sys_id;
+  const safeName = recordName.replace(/[^a-z0-9._-]+/gi, "-");
+  downloadFile(JSON.stringify(ticketBundle, null, 2), safeName + "-extract.json", "application/json");
+});
+
+copyTicketBtn.addEventListener("click", function () {
+  if (!ticketBundle) return;
+  navigator.clipboard.writeText(JSON.stringify(ticketBundle, null, 2)).then(function () {
+    copyTicketBtn.textContent = "Copied";
+    setTimeout(function () { copyTicketBtn.textContent = "Copy JSON"; }, 1200);
+  }).catch(function (error) {
+    showError("Could not copy JSON: " + error.message);
   });
 });
 

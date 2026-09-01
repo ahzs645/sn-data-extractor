@@ -13,6 +13,32 @@
     </div>
   </header>
 
+  <div id="modeBar">
+    <button id="ticketModeBtn" type="button">Active Ticket</button>
+    <button id="queryModeBtn" type="button" class="active">Table Query</button>
+  </div>
+
+  <section id="ticketMode" class="hidden">
+    <div id="ticketCard">
+      <div>
+        <div id="ticketIdentity">Looking for an active ServiceNow record...</div>
+        <div id="ticketSource"></div>
+      </div>
+      <button id="extractTicketBtn" type="button" disabled>Extract Ticket</button>
+    </div>
+
+    <div id="ticketResults" class="hidden">
+      <div id="ticketSummary"></div>
+      <pre id="ticketPreview"></pre>
+      <div class="actions">
+        <button id="ticketJsonBtn" type="button">Export Ticket JSON</button>
+        <button id="copyTicketBtn" type="button">Copy JSON</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="queryMode">
+
   <section id="queryForm">
     <div id="detectBar" class="hidden">
       <button id="detectBtn" type="button">Detect from Page</button>
@@ -80,6 +106,8 @@
       <button id="jsonBtn">Export JSON</button>
     </div>
   </section>
+
+  </div>
 
   <div id="errorBox" class="hidden"></div>
 

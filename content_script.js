@@ -6,6 +6,250 @@
   (document.head || document.documentElement).appendChild(s);
 })();
 
+function sndeHeaders(token) {
+  var headers = {
+    Accept: "application/json",
+    "Content-Type": "application/json",
+    "Cache-Control": "no-cache",
+  };
+  if (token) headers["X-UserToken"] = token;
+  return headers;
+}
+
+function sndeFetchJson(url, token) {
+  return fetch(url, { method: "GET", headers: sndeHeaders(token) })
+    .then(function (response) {
+      return response.json().catch(function () { return {}; }).then(function (json) {
+        if (!response.ok) {
+          var detail = json && json.error && (json.error.detail || json.error.message);
+          throw new Error(detail || ("HTTP " + response.status + " for " + url));
+        }
+        return json;
+      });
+    });
+}
+
+function sndeTableUrl(table, options) {
+  var params = new URLSearchParams();
+  options = options || {};
+  if (options.query) params.set("sysparm_query", options.query);
+  if (options.fields) params.set("sysparm_fields", options.fields);
+  if (options.limit) params.set("sysparm_limit", String(options.limit));
+  params.set("sysparm_display_value", options.displayValue || "all");
+  params.set("sysparm_exclude_reference_link", options.excludeReferenceLink ? "true" : "false");
+  return "/api/now/table/" + encodeURIComponent(table) + "?" + params.toString();
+}
+
+function sndeRawValue(value) {
+  if (value && typeof value === "object" && value.value !== undefined) return value.value;
+  return value === null || value === undefined ? "" : value;
+}
+
+function sndeDisplayValue(value) {
+  if (value && typeof value === "object" && value.display_value !== undefined) {
+    return value.display_value;
+  }
+  return sndeRawValue(value);
+}
+
+function sndeReferences(record) {
+  return Object.keys(record || {}).filter(function (name) {
+    var value = record[name];
+    return value && typeof value === "object" && value.link && value.value;
+  }).map(function (name) {
+    var value = record[name];
+    var tableMatch = String(value.link).match(/\/table\/([^/?]+)/);
+    return {
+      field: name,
+      table: tableMatch ? decodeURIComponent(tableMatch[1]) : "",
+      sys_id: value.value,
+      display_value: value.display_value || "",
+      api_url: value.link,
+    };
+  });
+}
+
+function sndeCatalogVariables(requestItemId, token) {
+  if (!requestItemId) return Promise.resolve([]);
+
+  var mtomUrl = sndeTableUrl("sc_item_option_mtom", {
+    query: "request_item=" + requestItemId,
+    fields: "sys_id,request_item,sc_item_option",
+    limit: 1000,
+    displayValue: "all",
+  });
+
+  return sndeFetchJson(mtomUrl, token).then(function (mtomJson) {
+    var links = mtomJson.result || [];
+    var optionIds = links.map(function (link) {
+      return sndeRawValue(link.sc_item_option);
+    }).filter(Boolean);
+    if (!optionIds.length) return [];
+
+    return sndeFetchJson(sndeTableUrl("sc_item_option", {
+      query: "sys_idIN" + optionIds.join(","),
+      fields: "sys_id,item_option_new,value",
+      limit: optionIds.length,
+      displayValue: "all",
+    }), token).then(function (optionJson) {
+      var options = optionJson.result || [];
+      var definitionIds = options.map(function (option) {
+        return sndeRawValue(option.item_option_new);
+      }).filter(Boolean);
+
+      if (!definitionIds.length) {
+        return options.map(function (option) {
+          return {
+            name: "",
+            label: sndeDisplayValue(option.item_option_new),
+            value: sndeRawValue(option.value),
+            display_value: sndeDisplayValue(option.value),
+            option_sys_id: sndeRawValue(option.sys_id),
+          };
+        });
+      }
+
+      return sndeFetchJson(sndeTableUrl("item_option_new", {
+        query: "sys_idIN" + definitionIds.join(","),
+        fields: "sys_id,name,question_text,type,reference",
+        limit: definitionIds.length,
+        displayValue: "all",
+      }), token).then(function (definitionJson) {
+        var definitions = {};
+        (definitionJson.result || []).forEach(function (definition) {
+          definitions[sndeRawValue(definition.sys_id)] = definition;
+        });
+
+        return options.map(function (option) {
+          var definitionId = sndeRawValue(option.item_option_new);
+          var definition = definitions[definitionId] || {};
+          return {
+            name: sndeRawValue(definition.name),
+            label: sndeRawValue(definition.question_text) || sndeDisplayValue(option.item_option_new),
+            value: sndeRawValue(option.value),
+            display_value: sndeDisplayValue(option.value),
+            type: sndeDisplayValue(definition.type),
+            reference_table: sndeRawValue(definition.reference),
+            option_sys_id: sndeRawValue(option.sys_id),
+            definition_sys_id: definitionId,
+          };
+        });
+      });
+    });
+  });
+}
+
+function sndeExtractTicket(metadata, token) {
+  var errors = [];
+  var recordUrl = "/api/now/table/" + encodeURIComponent(metadata.table) + "/" +
+    encodeURIComponent(metadata.sys_id) +
+    "?sysparm_display_value=all&sysparm_exclude_reference_link=false";
+
+  return sndeFetchJson(recordUrl, token).then(function (recordJson) {
+    var record = recordJson.result || {};
+    var requestItemId = metadata.table === "sc_req_item"
+      ? metadata.sys_id
+      : sndeRawValue(record.request_item);
+    var attachmentIds = [metadata.sys_id];
+    if (requestItemId && requestItemId !== metadata.sys_id) attachmentIds.push(requestItemId);
+
+    var journalPromise = sndeFetchJson(sndeTableUrl("sys_journal_field", {
+      query: "element_id=" + metadata.sys_id + "^ORDERBYDESCsys_created_on",
+      fields: "sys_id,name,element,value,sys_created_on,sys_created_by",
+      limit: 10000,
+      displayValue: "all",
+    }), token).then(function (json) {
+      return json.result || [];
+    }).catch(function (error) {
+      errors.push("Notes: " + error.message);
+      return [];
+    });
+
+    var attachmentParams = new URLSearchParams();
+    attachmentParams.set("sysparm_query", "table_sys_idIN" + attachmentIds.join(",") + "^ORDERBYDESCsys_created_on");
+    attachmentParams.set("sysparm_limit", "10000");
+    var attachmentPromise = sndeFetchJson("/api/now/attachment?" + attachmentParams.toString(), token).then(function (json) {
+      return (json.result || []).map(function (attachment) {
+        var attachmentId = sndeRawValue(attachment.sys_id);
+        attachment.download_url = attachment.download_link ||
+          location.origin + "/api/now/attachment/" + attachmentId + "/file";
+        return attachment;
+      });
+    }).catch(function (error) {
+      errors.push("Attachments: " + error.message);
+      return [];
+    });
+
+    var variablePromise = sndeCatalogVariables(requestItemId, token).catch(function (error) {
+      errors.push("Catalog variables: " + error.message);
+      return [];
+    });
+
+    return Promise.all([journalPromise, attachmentPromise, variablePromise]).then(function (parts) {
+      var formVariables = (metadata.fields || []).filter(function (field) {
+        return field.is_variable;
+      });
+      var apiVariables = parts[2];
+      var apiVariableNames = {};
+      var formVariablesByName = {};
+      var formVariablesByDefinition = {};
+      var matchedFormVariables = {};
+      formVariables.forEach(function (variable) {
+        var formName = variable.name.replace(/^variables\./, "");
+        formVariablesByName[formName] = variable;
+        if (variable.variable_sys_id) {
+          formVariablesByDefinition[variable.variable_sys_id] = variable;
+        }
+      });
+      apiVariables.forEach(function (variable) {
+        if (variable.name) apiVariableNames[variable.name] = true;
+        variable.source = "catalog_storage";
+        var formVariable = formVariablesByName[variable.name] ||
+          formVariablesByDefinition[variable.definition_sys_id];
+        if (formVariable && formVariable.display_value) {
+          variable.display_value = formVariable.display_value;
+          variable.source = "catalog_storage+form";
+          matchedFormVariables[formVariable.name] = true;
+        }
+      });
+      formVariables.forEach(function (variable) {
+        var shortName = variable.name.replace(/^variables\./, "");
+        if (!apiVariableNames[shortName] && !matchedFormVariables[variable.name]) {
+          apiVariables.push({
+            name: shortName,
+            label: variable.label,
+            value: variable.value,
+            display_value: variable.display_value,
+            definition_sys_id: variable.variable_sys_id || "",
+            source: "form",
+          });
+        }
+      });
+
+      return {
+        extracted_at: new Date().toISOString(),
+        instance: location.origin,
+        active_record: {
+          table: metadata.table,
+          sys_id: metadata.sys_id,
+          number: sndeDisplayValue(record.number) || metadata.number || "",
+          title: metadata.title,
+          url: metadata.url,
+          detected_by: metadata.source,
+          variable_editor_controls: metadata.variable_editor_controls || 0,
+        },
+        form_fields: metadata.fields || [],
+        record: record,
+        notes: parts[0],
+        variables: apiVariables,
+        attachments: parts[1],
+        references: sndeReferences(record),
+        errors: errors,
+      };
+    });
+  });
+}
+
 // Listen for messages from the popup
 chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
   if (request.method === "getToken") {
@@ -20,6 +264,30 @@ chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
     }, 100);
 
     return true; // keep channel open for async sendResponse
+  }
+
+  if (request.method === "detectActiveRecord") {
+    document.dispatchEvent(new CustomEvent("sndeGetActiveRecord"));
+
+    setTimeout(function () {
+      var raw = document.body.getAttribute("data-snde-active-record") || "";
+      var record = null;
+      try { record = raw ? JSON.parse(raw) : null; } catch (e) {}
+      sendResponse({ success: true, record: record });
+    }, 50);
+
+    return true;
+  }
+
+  if (request.method === "extractActiveTicket") {
+    sndeExtractTicket(request.record, request.token)
+      .then(function (bundle) {
+        sendResponse({ success: true, bundle: bundle });
+      })
+      .catch(function (error) {
+        sendResponse({ success: false, error: error.message });
+      });
+    return true;
   }
 
   if (request.method === "snQuery") {
